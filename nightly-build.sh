@@ -80,7 +80,9 @@ for repo in rose syn idle; do
     fi
     # --tags: a fetch that names a branch brings no tags, and Rose's
     # build checks endpoint ids against its series' release tag.
-    git -C "$NIGHTLY/$repo" fetch -q --tags origin main \
+    # --force: a tag that moved on GitHub replaces the clone's copy;
+    # without it, the fetch is refused, and so is every night after.
+    git -C "$NIGHTLY/$repo" fetch -q --tags --force origin main \
         || failed "fetching $repo"
     git -C "$NIGHTLY/$repo" reset -q --hard origin/main
     git -C "$NIGHTLY/$repo" clean -q -f -d -x
