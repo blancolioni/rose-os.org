@@ -86,6 +86,10 @@ for repo in rose syn idle; do
         || failed "fetching $repo"
     git -C "$NIGHTLY/$repo" reset -q --hard origin/main
     git -C "$NIGHTLY/$repo" clean -q -f -d -x
+    # Rose has submodules since #1459 (HAC): bring them to the
+    # commits main records.
+    git -C "$NIGHTLY/$repo" submodule update -q --init --recursive \
+        || failed "updating $repo submodules"
 done
 
 heads=$(for repo in rose syn idle; do
