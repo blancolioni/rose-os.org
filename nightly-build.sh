@@ -9,7 +9,10 @@
 #   1. fetches the three repositories, with their tags, and stops if
 #      none of them has moved since the last build that passed;
 #   2. builds idle with alr, and Rose with clean-build.sh;
-#   3. runs scripts/test-boot, then the checkpoint log's tests,
+#   3. runs scripts/test-boot, with ROSE_TEST_NIGHTLY=1, which adds the
+#      checks that CI leaves out for time (rose#1642): kilo, the second
+#      and third self-test runs, and Leander's whole suite; then the
+#      checkpoint log's tests,
 #      test-log-clean, test-log-crash and test-log-full,
 #      each that the Rose being built has, one after the other, and then
 #      test-update-repeat, which updates an installation again and
@@ -146,7 +149,8 @@ for test in $TESTS; do
     mkdir -p "$log_dir/$test"
     # shellcheck disable=SC2086 # args is word-split on purpose
     (cd "$NIGHTLY/rose" \
-         && ROSE_TEST_DIR=$log_dir/$test sh "scripts/$test" $args) \
+         && ROSE_TEST_NIGHTLY=1 ROSE_TEST_DIR=$log_dir/$test \
+                sh "scripts/$test" $args) \
         > "$log_dir/$test.log" 2>&1 \
         || failed "$test"
     passed="$passed $test"
