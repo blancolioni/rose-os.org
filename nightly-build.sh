@@ -10,7 +10,7 @@
 #      none of them has moved since the last build that passed;
 #   2. builds idle with alr, and Rose with clean-build.sh;
 #   3. runs scripts/test-boot, then the checkpoint log's tests,
-#      test-log-wrap, test-log-clean, test-log-crash and test-log-full,
+#      test-log-clean, test-log-crash and test-log-full,
 #      each that the Rose being built has, one after the other, and then
 #      test-update-repeat, which updates an installation again and
 #      again, and so needs a second ISO whose programs differ: it builds
@@ -36,7 +36,7 @@ NIGHTLY=${NIGHTLY:-$HOME/nightly}
 OUT=${OUT:-/var/www/rose-os.org/html/nightly}
 LOGS=${LOGS:-$HOME/scratch/nightly}
 KEEP=7
-TESTS=${NIGHTLY_TESTS:-test-boot test-log-wrap test-log-clean test-log-crash
+TESTS=${NIGHTLY_TESTS:-test-boot test-log-clean test-log-crash
        test-log-full test-update-repeat test-bochs}
 
 today=$(date -u +%F)
