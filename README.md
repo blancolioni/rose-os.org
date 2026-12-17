@@ -9,7 +9,7 @@ The landing page for [Rose](https://github.com/blancolioni/rose), a persistent, 
 - `src/rose-disc.webp`: the label art for the installation CD-ROM, the link to the ISO download, with its version and size beside it; 320 px wide, with a transparent background.
 - `update-site.py`: fills in the "Recently merged" list with the last five pull requests merged into blancolioni/rose, the ISO download link with the version and size of the published ISO (`rose.iso.version`, written by `make publish-iso`), and the link to the latest nightly build, and writes `index.html` and `rose.jpg` to the web root.
 - `nightly-build.sh`: keeps its own clones of rose, syn and idle in `~/nightly`, tracking `main`. Each night that any of them has moved, it builds idle and Rose, runs `test-boot` and the checkpoint log's tests (`test-log-wrap`, `test-log-clean`, `test-log-crash`, `test-log-full`), then `test-update-repeat` with a second ISO built from the same tree with an uncommitted change, then `test-bochs`, which installs and tests the ISO under Bochs, and if they all pass, publishes the ISO to `/nightly/` as `rose-DATE-COMMIT.iso`, with a `.txt` naming the three commits, `rose-latest.iso` pointing at it, and `SHA256SUMS`. It keeps the last seven, and the first of each month. `status.txt` says how the last night went; the logs are in `~/scratch/nightly/DATE` for a week.
-- `update-book.sh`: keeps its own clone of Rose at `~/rose-book-src`, tracking `main`. When `main` has moved, it builds the Rose Book (`make adoc` in `doc/rose-book`) and publishes the HTML, PDF and EPUB to `/rose-book/`. Branches and worktrees never reach the website.
+- `update-book.sh`: keeps its own clone of Rose at `~/rose-book-src`, tracking `main`. When `main` has moved, it builds the Rose Book (`make` in `doc/rose-book`) and publishes the PDF, and the HTML with its stylesheet and diagrams, to `/rose-book/`. Branches and worktrees never reach the website.
 - `update-stats.sh`: builds a visitor report with GoAccess from `/var/log/nginx/rose-os.org.log` and its rotated copies, and writes it to `~/rose-stats/index.html`, outside the web root. IP addresses are anonymised; crawlers, 404s and query strings are left out.
 - `systemd/`: user services and timers that run the generator and the book updater every 15 minutes, the stats report every hour, and the nightly build at 00:30 UTC.
 
@@ -39,7 +39,7 @@ Lingering must be on (`loginctl enable-linger`) for the timer to run while you a
 
 Changes to `src/index.html` are published by the next run, or at once with `systemctl --user start rose-site.service`.
 
-The book's timer is installed the same way, and needs `asciidoctor`, `asciidoctor-pdf`, `asciidoctor-epub3` and `python3-pyyaml`. The first run clones Rose, so give it a few minutes.
+The book's timer is installed the same way, and needs the TeX packages, make4ht and rsvg-convert that Rose's README lists for the book, and `python3-pyyaml`. The first run clones Rose, so give it a few minutes.
 
 ```sh
 cp systemd/rose-book.service systemd/rose-book.timer ~/.config/systemd/user/
