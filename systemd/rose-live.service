@@ -1,0 +1,19 @@
+[Unit]
+Description=The live Rose instance behind https://rose-os.org/live/ (rose#1441)
+
+[Service]
+Type=simple
+ExecStart=%h/rose-site/live/run.sh
+Restart=on-failure
+RestartSec=60
+# Stopping kills QEMU; Rose carries on from its last checkpoint at the
+# next start.
+TimeoutStopSec=20
+# The host has two processors, and serves the sites and builds the
+# nightly too.
+CPUQuota=50%
+MemoryMax=512M
+Nice=5
+
+[Install]
+WantedBy=default.target
