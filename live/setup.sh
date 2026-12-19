@@ -1,0 +1,99 @@
+#!/bin/sh
+# setup.sh ISO SCRIPTS: make the disk of the live Rose instance (rose#1441).
+#
+# ISO is a Rose install image and SCRIPTS the scripts directory of the
+# Rose tree it was built from, whose qemu-test-lib.sh this uses to drive
+# QEMU.  The disk, and a copy of SCRIPTS for run.sh, go in ROSE_LIVE
+# (~/rose-live by default):
+#
+#   1. Install Rose on a new disk, as Rose's boot tests do, answering the
+#      install's questions with the first user fraser.
+#   2. Boot the disk, log in, copy the files of live/site into a
+#      directory site in the home, from site-fixture.sh at
+#      http://10.0.2.100/, and start serve on it as a background job.
+#   3. Wait for a checkpoint, which has serve running, and stop.
+#
+# run.sh boots the disk from then on; Rose restores that checkpoint, and
+# carries on from its later ones.  Stop rose-live.service first: the
+# disk is replaced only once all three steps have worked.
+
+set -u
+
+[ $# -eq 2 ] || { echo "usage: setup.sh ISO SCRIPTS" >&2; exit 2; }
+ISO=$(realpath "$1")
+SCRIPTS=$(realpath "$2")
+LIVE=${ROSE_LIVE:-$HOME/rose-live}
+SOURCE=$(cd "$(dirname "$0")" && pwd)
+
+[ -f "$ISO" ] || { echo "setup.sh: no image $ISO" >&2; exit 2; }
+[ -f "$SCRIPTS/qemu-test-lib.sh" ] \
+    || { echo "setup.sh: no qemu-test-lib.sh in $SCRIPTS" >&2; exit 2; }
+if systemctl --user -q is-active rose-live.service; then
+    echo "setup.sh: rose-live.service is running; stop it first" >&2
+    exit 2
+fi
+
+mkdir -p "$LIVE" || exit 2
+rm -rf "$LIVE/scripts.new"
+cp -r "$SCRIPTS" "$LIVE/scripts.new" || exit 2
+
+HERE=$LIVE/scripts.new
+# 256 MB, rather than the boot tests' 64, for a system that runs for
+# months. Above 128 MB the install's check that init's page test met a
+# pinned page is skipped (rose#1690). run.sh boots with the same, which
+# the checkpoint needs: setup writes it to ROSE_LIVE/memory.
+QEMU_MEMORY=${QEMU_MEMORY:-256}
+ROSE_TEST_DIR=$LIVE/work
+. "$HERE/qemu-test-lib.sh"
+echo "Working in $WORK"
+
+install_rose "$ISO"
+cp "$CONSOLE" "$WORK/install-console"
+
+# The rest boots with the site fixture at 10.0.2.100 port 80, and no
+# other route out.
+start_qemu () {
+    rm -f "$MONITOR"
+    "$QEMU_SYSTEM" -m "$QEMU_MEMORY" -display none \
+        -serial file:"$WORK/serial" -serial file:"$CONSOLE" \
+        -netdev "user,id=net0,restrict=on,guestfwd=tcp:10.0.2.100:80-cmd:sh $SOURCE/site-fixture.sh $SOURCE/site" \
+        -device virtio-net-pci,netdev=net0 \
+        -monitor unix:"$MONITOR",server,nowait -pidfile "$WORK/pid" \
+        -drive file="$DISK",index=0,if=ide,format=raw "$@" \
+        > "$WORK/qemu.log" 2>&1 &
+    sleep 2
+}
+
+echo "Booting the disk"
+start_qemu
+choose_last_entry
+log_in
+
+echo "Copying the site"
+run_to_prompt "mkdir site" 60 || fail "mkdir site did not finish"
+for file in "$SOURCE"/site/*; do
+    name=$(basename "$file")
+    run_to_prompt "copy http://10.0.2.100/$name site" 60 \
+        || fail "copying $name did not finish"
+done
+run_to_prompt "list site" 60 || fail "list site did not finish"
+
+echo "Starting serve"
+mark=$(console_mark)
+type_text "sudo network serve site &live
+"
+wait_for_console "serve: listening on port 80" 60 "$mark" \
+    || fail "serve did not start"
+
+echo "Waiting for a checkpoint"
+wait_for_checkpoint 180 || fail "no checkpoint after serve started"
+stop_qemu
+
+cp "$CONSOLE" "$WORK/setup-console"
+rm -rf "$LIVE/scripts"
+mv "$LIVE/scripts.new" "$LIVE/scripts"
+mv "$DISK" "$LIVE/disk.img"
+echo "$QEMU_MEMORY" > "$LIVE/memory"
+rm -rf "$LIVE/setup"
+mv "$WORK" "$LIVE/setup"
+echo "The disk is ready: $LIVE/disk.img (logs in $LIVE/setup)"
