@@ -48,6 +48,12 @@ ISO = "/var/www/rose-os.org/html/rose.iso"
 # version, such as 0.2.0, which goes on the download button before
 # its size.
 ISO_VERSION = ISO + ".version"
+# A release candidate, published as rose-rc.iso by "make publish-iso"
+# when Rose's version has "-rc" (ADR 0031, section 9), with its version
+# beside it. The page offers it only while it is newer than the release.
+CANDIDATE_ISO = "/var/www/rose-os.org/html/rose-rc.iso"
+CANDIDATE_VERSION = CANDIDATE_ISO + ".version"
+RELEASES = "https://github.com/blancolioni/rose/releases/tag/"
 # Published each night by nightly-build.sh, which points rose-latest.iso
 # at the newest of the ISOs there, rose-DATE-COMMIT.iso.
 NIGHTLY_LATEST = "/var/www/rose-os.org/html/nightly/rose-latest.iso"
@@ -180,6 +186,39 @@ def day(when):
     return f"{when.day} {when:%b %Y}"
 
 
+def read_version(path):
+    """The version in path, or "" if there is none."""
+    if not os.path.exists(path):
+        return ""
+    with open(path, encoding="utf-8") as f:
+        return f.read().strip()
+
+
+def release_key(version):
+    """X.Y.Z of a version such as 0.5.0 or 0.5.0-rc1, as a tuple, or
+    None."""
+    match = re.match(r"(\d+)\.(\d+)\.(\d+)", version)
+    return tuple(int(n) for n in match.groups()) if match else None
+
+
+def candidate_line():
+    """The line under the download that offers the release candidate,
+    or "" if there is none, or the release is as new as it."""
+    version = read_version(CANDIDATE_VERSION)
+    candidate = release_key(version)
+    if not candidate or "-rc" not in version \
+       or not os.path.exists(CANDIDATE_ISO):
+        return ""
+    release = release_key(read_version(ISO_VERSION))
+    if release and release >= candidate:
+        return ""
+    megabytes = round(os.path.getsize(CANDIDATE_ISO) / 2 ** 20)
+    name = html.escape(version)
+    return (f'<p class="nightly">Release candidate: '
+            f'<a href="/rose-rc.iso">{name}</a> · {megabytes} MB'
+            f' · <a href="{RELEASES}v{name}">release notes</a></p>')
+
+
 def nightly_link():
     """The line under the download that links the latest nightly ISO,
     with its date and commit, and the directory of them, or "" if there
@@ -275,6 +314,7 @@ def main():
         if version:
             page = fill(page, "isoversion",
                         f"{html.escape(version)} · ")
+    page = fill(page, "candidate", candidate_line())
     page = fill(page, "nightly", nightly_link())
 
     os.makedirs(args.outdir, exist_ok=True)
