@@ -23,7 +23,11 @@
 #   4. if all of them passed, copies the ISO built in step 2 to
 #      rose-DATE-COMMIT.iso, with a .txt file that names the three
 #      commits, points rose-latest.iso at it, and updates SHA256SUMS;
-#   5. keeps the last seven nightly ISOs, and the first of each month.
+#   5. keeps the last seven nightly ISOs, and the first of each month;
+#   6. moves the live instance behind https://rose-os.org/live/ to that
+#      ISO, with live/update.sh, which keeps the old build running if
+#      the new one doesn't serve.  A failed update doesn't make the
+#      night fail: status.txt says how it went.
 #
 # status.txt says how the last night went, whether or not it published
 # an ISO.  The logs are in ~/scratch/nightly/DATE, for a week, with the
@@ -31,13 +35,16 @@
 #
 # NIGHTLY, OUT and LOGS can be set in the environment, for testing; with
 # NIGHTLY_FORCE=1 it builds even if nothing has moved, and NIGHTLY_TESTS
-# replaces the list of tests.
+# replaces the list of tests.  NIGHTLY_LIVE=0 leaves the live instance
+# alone.
 
 set -eu
 
 NIGHTLY=${NIGHTLY:-$HOME/nightly}
 OUT=${OUT:-/var/www/rose-os.org/html/nightly}
 LOGS=${LOGS:-$HOME/scratch/nightly}
+LIVE_UPDATE=${NIGHTLY_LIVE:-1}
+SOURCE=$(cd "$(dirname "$0")" && pwd)
 KEEP=7
 TESTS=${NIGHTLY_TESTS:-test-boot test-log-clean test-log-crash
        test-log-full test-update-repeat test-bochs}
@@ -198,6 +205,19 @@ ls "$OUT" | grep -E '^rose-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-f]+\.iso$' \
 echo "$heads" > "$NIGHTLY/.built"
 status "passed; published $name.iso"
 say "published $name.iso"
+
+if [ "$LIVE_UPDATE" = 1 ]; then
+    say "updating the live instance"
+    if "$SOURCE/live/update.sh" "$OUT/$name.iso" "$NIGHTLY/rose/scripts" \
+        > "$log_dir/live-update.log" 2>&1; then
+        live="live instance updated"
+    else
+        live="live instance $(tail -n 1 "$log_dir/live-update.log" \
+            | sed 's/^update.sh: //')"
+    fi
+    say "$live"
+    status "passed; published $name.iso; $live"
+fi
 rm -f "$iso" "$log_dir/rose-dirty.iso"
 
 # A week of logs; a test's directory is empty after it passes.

@@ -7,15 +7,18 @@
 # (~/rose-live by default):
 #
 #   1. Install Rose on a new disk, as Rose's boot tests do, answering the
-#      install's questions with the first user fraser.
+#      install's questions with the first user fraser.  It is the
+#      text-only install (rose#1941): serve needs no display server.
 #   2. Boot the disk, log in, copy the files of live/site into a
 #      directory site in the home, from site-fixture.sh at
 #      http://10.0.2.100/, and start serve on it as a background job.
 #   3. Wait for a checkpoint, which has serve running, and stop.
 #
 # run.sh boots the disk from then on; Rose restores that checkpoint, and
-# carries on from its later ones.  Stop rose-live.service first: the
-# disk is replaced only once all three steps have worked.
+# carries on from its later ones.  Stop rose-live.service first when
+# ROSE_LIVE is the directory it runs from, ~/rose-live: the disk is
+# replaced only once all three steps have worked.  update.sh makes the
+# disk in another directory while the service runs.
 
 set -u
 
@@ -28,12 +31,13 @@ SOURCE=$(cd "$(dirname "$0")" && pwd)
 [ -f "$ISO" ] || { echo "setup.sh: no image $ISO" >&2; exit 2; }
 [ -f "$SCRIPTS/qemu-test-lib.sh" ] \
     || { echo "setup.sh: no qemu-test-lib.sh in $SCRIPTS" >&2; exit 2; }
-if systemctl --user -q is-active rose-live.service; then
+mkdir -p "$LIVE" || exit 2
+if [ "$(realpath "$LIVE")" = "$(realpath "$HOME/rose-live")" ] \
+    && systemctl --user -q is-active rose-live.service; then
     echo "setup.sh: rose-live.service is running; stop it first" >&2
     exit 2
 fi
 
-mkdir -p "$LIVE" || exit 2
 rm -rf "$LIVE/scripts.new"
 cp -r "$SCRIPTS" "$LIVE/scripts.new" || exit 2
 
@@ -43,6 +47,9 @@ HERE=$LIVE/scripts.new
 # pinned page is skipped (rose#1690). run.sh boots with the same, which
 # the checkpoint needs: setup writes it to ROSE_LIVE/memory.
 QEMU_MEMORY=${QEMU_MEMORY:-256}
+# The text-only test install entry, which leaves out the display server
+# and the programs that draw on it (rose#1941); install_rose reads it.
+ROSE_TEST_TEXT_ONLY=1
 ROSE_TEST_DIR=$LIVE/work
 . "$HERE/qemu-test-lib.sh"
 echo "Working in $WORK"
