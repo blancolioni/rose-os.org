@@ -7,25 +7,35 @@ port 80, and nginx proxies `/live/` to it (`nginx-live.conf`). The guest
 can't reach the host or anything beyond it (`restrict=on`).
 
 - `setup.sh ISO SCRIPTS` makes the disk in `~/rose-live`: it installs
-  Rose from ISO, boots it, copies `site/` in through `site-fixture.sh`,
+  Rose from ISO with the text-only install, which has no display server
+  (rose#1941), boots it, copies `site/` in through `site-fixture.sh`,
   starts `sudo network serve site &live`, and waits for a checkpoint.
   SCRIPTS is the `scripts` directory of the Rose tree that built ISO; its
   `qemu-test-lib.sh` drives QEMU, and setup keeps a copy for `run.sh`.
+- `update.sh ISO SCRIPTS` moves the running instance to a new build
+  (see Updating).
 - `run.sh` boots that disk, for `systemd/rose-live.service`. Rose
   restores its last checkpoint, so `serve` is running without being
   started again.
 
 ## Updating
 
-To run a new build of Rose, or a changed `site/`:
+Each nightly build that passes and is published also goes live:
+`nightly-build.sh` runs `update.sh` with its ISO, and `status.txt` in
+/nightly/ says whether the live instance was updated. To run a build by
+hand, or a changed `site/`:
 
-    systemctl --user stop rose-live
-    ~/rose-site/live/setup.sh rose.iso ~/git/rose/scripts
-    systemctl --user start rose-live
+    ~/rose-site/live/update.sh rose.iso ~/git/rose/scripts
 
-The old disk stays in place until setup has finished. The logs of the
-last setup are in `~/rose-live/setup`, and those of the running machine
-in `~/rose-live/run` (`serial`, `console`).
+`update.sh` makes the new disk in `~/rose-live/next` while the live
+instance keeps running, then stops it, swaps the disk in, and starts it
+again: a few seconds without it. The old disk, scripts and memory are
+kept as `*.prev`. If serve doesn't answer `/status` within five minutes,
+the new disk goes to `disk.img.failed` and the old one comes back.
+`~/rose-live/version` names the ISO the running disk was made from.
+
+The logs of the last setup are in `~/rose-live/setup`, and those of the
+running machine in `~/rose-live/run` (`serial`, `console`).
 
 ## Looking at it
 
