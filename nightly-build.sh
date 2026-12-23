@@ -11,8 +11,11 @@
 #   2. builds idle with alr, and Rose with clean-build.sh;
 #   3. runs scripts/test-boot, with ROSE_TEST_NIGHTLY=1, which adds the
 #      checks that CI leaves out for time (rose#1642): kilo, the second
-#      and third self-test runs, and Leander's whole suite; then the
-#      checkpoint log's tests,
+#      and third self-test runs, and Leander's whole suite; then
+#      test-boot-e1000, which is test-boot again on QEMU's e1000 card in
+#      place of the virtio card (rose#1760), without those checks, if the
+#      Rose being built has the e1000 driver; then the checkpoint log's
+#      tests,
 #      test-log-clean, test-log-crash and test-log-full,
 #      each that the Rose being built has, one after the other, and then
 #      test-update-repeat, which updates an installation again and
@@ -46,8 +49,8 @@ LOGS=${LOGS:-$HOME/scratch/nightly}
 LIVE_UPDATE=${NIGHTLY_LIVE:-1}
 SOURCE=$(cd "$(dirname "$0")" && pwd)
 KEEP=7
-TESTS=${NIGHTLY_TESTS:-test-boot test-log-clean test-log-crash
-       test-log-full test-update-repeat test-bochs}
+TESTS=${NIGHTLY_TESTS:-test-boot test-boot-e1000 test-log-clean
+       test-log-crash test-log-full test-update-repeat test-bochs}
 
 today=$(date -u +%F)
 log_dir=$LOGS/$today
@@ -142,7 +145,18 @@ second_iso () {
 
 passed=""
 for test in $TESTS; do
-    [ -f "$NIGHTLY/rose/scripts/$test" ] || continue
+    script=$test
+    card=virtio
+    nightly=1
+    if [ "$test" = test-boot-e1000 ]; then
+        # test-boot on the e1000 card (rose#1760). It comes before
+        # test-update-repeat, which replaces images/rose.iso.
+        [ -d "$NIGHTLY/rose/src/drivers/e1000" ] || continue
+        script=test-boot
+        card=e1000
+        nightly=
+    fi
+    [ -f "$NIGHTLY/rose/scripts/$script" ] || continue
     args=""
     if [ "$test" = test-update-repeat ]; then
         second_iso
@@ -156,8 +170,8 @@ for test in $TESTS; do
     mkdir -p "$log_dir/$test"
     # shellcheck disable=SC2086 # args is word-split on purpose
     (cd "$NIGHTLY/rose" \
-         && ROSE_TEST_NIGHTLY=1 ROSE_TEST_DIR=$log_dir/$test \
-                sh "scripts/$test" $args) \
+         && NETWORK_CARD=$card ROSE_TEST_NIGHTLY=$nightly \
+                ROSE_TEST_DIR=$log_dir/$test sh "scripts/$script" $args) \
         > "$log_dir/$test.log" 2>&1 \
         || failed "$test"
     passed="$passed $test"
