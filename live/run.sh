@@ -1,9 +1,12 @@
 #!/bin/sh
 # run.sh: run the live Rose instance (rose#1441), for rose-live.service.
 #
-# Boots ROSE_LIVE/disk.img (~/rose-live by default), which setup.sh made,
-# choosing the menu's last entry, as setup.sh did, and waits for QEMU to
-# end.  Rose restores its last checkpoint, with serve running in it.
+# Boots ROSE_LIVE/disk.img (~/rose-live by default), which setup.sh or
+# update-disk.sh made, choosing the menu entry that ROSE_LIVE/entry names:
+# "last", the serial-console entry of a disk that setup.sh installed, or
+# "from-bottom 1", the new set's serial-console entry above "Previous"
+# once update-disk.sh has updated it.  Then it waits for QEMU to end.
+# Rose restores its last checkpoint, with serve running in it.
 #
 # The guest's only connection to anything is QEMU's forward of
 # 127.0.0.1:PORT (8380 by default) on the host to its port 80, which
@@ -46,7 +49,11 @@ CONSOLE=$WORK/console
 qemu=$!
 sleep 2
 
-choose_last_entry
+entry=$(cat "$LIVE/entry" 2> /dev/null || echo last)
+case $entry in
+    "from-bottom "[0-9]*) choose_entry_from_bottom "${entry#from-bottom }" ;;
+    *) choose_last_entry ;;
+esac
 echo "run.sh: Rose is booting (QEMU pid $qemu)"
 wait "$qemu"
 status=$?
