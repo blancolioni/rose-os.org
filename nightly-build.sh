@@ -14,8 +14,10 @@
 #      and third self-test runs, and Leander's whole suite; then
 #      test-boot-e1000, which is test-boot again on QEMU's e1000 card in
 #      place of the virtio card (rose#1760), without those checks, if the
-#      Rose being built has the e1000 driver; then the checkpoint log's
-#      tests,
+#      Rose being built has the e1000 driver; then test-boot-x86_64,
+#      which builds the same commit for x86_64 in a tree of its own and
+#      runs test-boot on it (rose#1771), also without those checks; then
+#      the checkpoint log's tests,
 #      test-log-clean, test-log-crash and test-log-full,
 #      each that the Rose being built has, one after the other, and then
 #      test-update-repeat, which updates an installation again and
@@ -49,8 +51,9 @@ LOGS=${LOGS:-$HOME/scratch/nightly}
 LIVE_UPDATE=${NIGHTLY_LIVE:-1}
 SOURCE=$(cd "$(dirname "$0")" && pwd)
 KEEP=7
-TESTS=${NIGHTLY_TESTS:-test-boot test-boot-e1000 test-log-clean
-       test-log-crash test-log-full test-update-repeat test-bochs}
+TESTS=${NIGHTLY_TESTS:-test-boot test-boot-e1000 test-boot-x86_64
+       test-log-clean test-log-crash test-log-full test-update-repeat
+       test-bochs}
 
 today=$(date -u +%F)
 log_dir=$LOGS/$today
@@ -143,11 +146,35 @@ second_iso () {
     cp "$NIGHTLY/rose/images/rose.iso" "$log_dir/rose-dirty.iso"
 }
 
+# x86_64_tree: build Rose for x86_64 (rose#1771) in $NIGHTLY/rose-x86_64,
+# a worktree of the rose clone at the same commit, since a tree builds one
+# architecture at a time (rose#1769).
+x86_64_tree () {
+    if [ ! -d "$x86_64" ]; then
+        git -C "$NIGHTLY/rose" worktree prune
+        git -C "$NIGHTLY/rose" worktree add -q --detach "$x86_64" HEAD \
+            || failed "making the x86_64 tree"
+    fi
+    git -C "$x86_64" reset -q --hard "$(git -C "$NIGHTLY/rose" rev-parse HEAD)"
+    git -C "$x86_64" clean -q -f -d -x
+    git -C "$x86_64" submodule update -q --init --recursive \
+        || failed "updating the x86_64 tree's submodules"
+    say "building Rose for x86_64"
+    (cd "$x86_64" \
+         && ARCH=x86_64 IDLE=$NIGHTLY/idle/bin/idle JOBS=${JOBS:-2} \
+                ./clean-build.sh) \
+        > "$log_dir/build-x86_64.log" 2>&1 \
+        || failed "building Rose for x86_64"
+}
+
+x86_64=$NIGHTLY/rose-x86_64
 passed=""
 for test in $TESTS; do
     script=$test
     card=virtio
     nightly=1
+    tree=$NIGHTLY/rose
+    arch=i686
     if [ "$test" = test-boot-e1000 ]; then
         # test-boot on the e1000 card (rose#1760). It comes before
         # test-update-repeat, which replaces images/rose.iso.
@@ -155,8 +182,16 @@ for test in $TESTS; do
         script=test-boot
         card=e1000
         nightly=
+    elif [ "$test" = test-boot-x86_64 ]; then
+        # Only a Rose with one architecture per tree builds for x86_64.
+        [ -f "$NIGHTLY/rose/scripts/switch-arch" ] || continue
+        x86_64_tree
+        script=test-boot
+        nightly=
+        tree=$x86_64
+        arch=x86_64
     fi
-    [ -f "$NIGHTLY/rose/scripts/$script" ] || continue
+    [ -f "$tree/scripts/$script" ] || continue
     args=""
     if [ "$test" = test-update-repeat ]; then
         second_iso
@@ -169,8 +204,8 @@ for test in $TESTS; do
     rm -rf "${log_dir:?}/$test"
     mkdir -p "$log_dir/$test"
     # shellcheck disable=SC2086 # args is word-split on purpose
-    (cd "$NIGHTLY/rose" \
-         && NETWORK_CARD=$card ROSE_TEST_NIGHTLY=$nightly \
+    (cd "$tree" \
+         && ARCH=$arch NETWORK_CARD=$card ROSE_TEST_NIGHTLY=$nightly \
                 ROSE_TEST_DIR=$log_dir/$test sh "scripts/$script" $args) \
         > "$log_dir/$test.log" 2>&1 \
         || failed "$test"
