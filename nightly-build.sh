@@ -222,13 +222,12 @@ say "published $name.iso"
 
 if [ "$LIVE_UPDATE" = 1 ]; then
     say "updating the live instance"
-    if "$SOURCE/live/update.sh" "$OUT/$name.iso" "$NIGHTLY/rose/scripts" \
-        > "$log_dir/live-update.log" 2>&1; then
-        live="live instance updated"
-    else
-        live="live instance $(tail -n 1 "$log_dir/live-update.log" \
-            | sed 's/^update.sh: //')"
-    fi
+    # update.sh's last line says whether the new build went live, and
+    # whether by an update or a full install.
+    "$SOURCE/live/update.sh" "$OUT/$name.iso" "$NIGHTLY/rose/scripts" \
+        > "$log_dir/live-update.log" 2>&1
+    live="live instance $(tail -n 1 "$log_dir/live-update.log" \
+        | sed 's/^update.sh: //')"
     say "$live"
     status "passed; published $name.iso; $live"
 fi

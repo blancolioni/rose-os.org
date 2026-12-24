@@ -17,8 +17,9 @@
 # run.sh boots the disk from then on; Rose restores that checkpoint, and
 # carries on from its later ones.  Stop rose-live.service first when
 # ROSE_LIVE is the directory it runs from, ~/rose-live: the disk is
-# replaced only once all three steps have worked.  update.sh makes the
-# disk in another directory while the service runs.
+# replaced only once all three steps have worked.  update.sh updates a
+# copy of the disk with update-disk.sh, and uses this, in another
+# directory while the service runs, only when that fails.
 
 set -u
 
@@ -101,6 +102,9 @@ rm -rf "$LIVE/scripts"
 mv "$LIVE/scripts.new" "$LIVE/scripts"
 mv "$DISK" "$LIVE/disk.img"
 echo "$QEMU_MEMORY" > "$LIVE/memory"
+# run.sh chooses the menu's last entry, the serial-console one, until an
+# update adds "Previous" below it (update-disk.sh).
+echo last > "$LIVE/entry"
 rm -rf "$LIVE/setup"
 mv "$WORK" "$LIVE/setup"
 echo "The disk is ready: $LIVE/disk.img (logs in $LIVE/setup)"
