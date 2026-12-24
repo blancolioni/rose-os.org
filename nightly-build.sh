@@ -16,10 +16,11 @@
 #      place of the virtio card (rose#1760), without those checks, if the
 #      Rose being built has the e1000 driver; then test-boot-x86_64,
 #      which builds the same commit for x86_64 in a tree of its own and
-#      runs test-boot on it (rose#1771), also without those checks; then
-#      the checkpoint log's tests,
+#      runs test-boot on it, with those checks (rose#1771); then the
+#      checkpoint log's tests,
 #      test-log-clean, test-log-crash and test-log-full,
-#      each that the Rose being built has, one after the other, and then
+#      each that the Rose being built has, one after the other, then the
+#      same three on x86_64, and then
 #      test-update-repeat, which updates an installation again and
 #      again, and so needs a second ISO whose programs differ: it builds
 #      that from the same tree with an uncommitted change, which changes
@@ -51,9 +52,12 @@ LOGS=${LOGS:-$HOME/scratch/nightly}
 LIVE_UPDATE=${NIGHTLY_LIVE:-1}
 SOURCE=$(cd "$(dirname "$0")" && pwd)
 KEEP=7
+# A test whose name ends in -x86_64 is the test without that ending, run
+# in the x86_64 tree.
 TESTS=${NIGHTLY_TESTS:-test-boot test-boot-e1000 test-boot-x86_64
-       test-log-clean test-log-crash test-log-full test-update-repeat
-       test-bochs}
+       test-log-clean test-log-crash test-log-full
+       test-log-clean-x86_64 test-log-crash-x86_64 test-log-full-x86_64
+       test-update-repeat test-bochs}
 
 today=$(date -u +%F)
 log_dir=$LOGS/$today
@@ -168,6 +172,7 @@ x86_64_tree () {
 }
 
 x86_64=$NIGHTLY/rose-x86_64
+x86_64_built=
 passed=""
 for test in $TESTS; do
     script=$test
@@ -175,6 +180,20 @@ for test in $TESTS; do
     nightly=1
     tree=$NIGHTLY/rose
     arch=i686
+    case $test in
+        *-x86_64)
+            # Only a Rose with one architecture per tree builds for
+            # x86_64.  The tree is built once, for the first such test.
+            [ -f "$NIGHTLY/rose/scripts/switch-arch" ] || continue
+            if [ -z "$x86_64_built" ]; then
+                x86_64_tree
+                x86_64_built=1
+            fi
+            script=${test%-x86_64}
+            tree=$x86_64
+            arch=x86_64
+            ;;
+    esac
     if [ "$test" = test-boot-e1000 ]; then
         # test-boot on the e1000 card (rose#1760). It comes before
         # test-update-repeat, which replaces images/rose.iso.
@@ -182,14 +201,6 @@ for test in $TESTS; do
         script=test-boot
         card=e1000
         nightly=
-    elif [ "$test" = test-boot-x86_64 ]; then
-        # Only a Rose with one architecture per tree builds for x86_64.
-        [ -f "$NIGHTLY/rose/scripts/switch-arch" ] || continue
-        x86_64_tree
-        script=test-boot
-        nightly=
-        tree=$x86_64
-        arch=x86_64
     fi
     [ -f "$tree/scripts/$script" ] || continue
     args=""
