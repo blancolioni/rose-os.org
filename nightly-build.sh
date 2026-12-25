@@ -1,6 +1,7 @@
 #!/bin/sh
 # Build Rose from the latest main branches of rose, syn and idle, test it,
-# and publish its installation ISO to /nightly/ on the website.
+# and publish its installation ISOs, for i686 and x86_64, to /nightly/ on
+# the website.
 #
 # It keeps its own clones in ~/nightly, which only track origin/main, so
 # branches, worktrees and the idle in ~/bin never reach a nightly build.
@@ -28,8 +29,12 @@
 #      Rose under Bochs, a second emulator, and takes half an hour;
 #   4. if all of them passed, copies the ISO built in step 2 to
 #      rose-DATE-COMMIT.iso, with a .txt file that names the three
-#      commits, points rose-latest.iso at it, and updates SHA256SUMS;
-#   5. keeps the last seven nightly ISOs, and the first of each month;
+#      commits, and points rose-latest.iso at it; does the same with the
+#      x86_64 tree's ISO, as rose-x86_64-DATE-COMMIT.iso and
+#      rose-x86_64-latest.iso, if the x86_64 tests ran; and updates
+#      SHA256SUMS;
+#   5. keeps the last seven nightly ISOs of each architecture, and the
+#      first of each month;
 #   6. moves the live instance behind https://rose-os.org/live/ to that
 #      ISO, with live/update.sh, which keeps the old build running if
 #      the new one doesn't serve.  A failed update doesn't make the
@@ -37,7 +42,7 @@
 #
 # status.txt says how the last night went, whether or not it published
 # an ISO.  The logs are in ~/scratch/nightly/DATE, for a week, with the
-# two ISOs if a test failed.
+# ISOs if a test failed.
 #
 # NIGHTLY, OUT and LOGS can be set in the environment, for testing; with
 # NIGHTLY_FORCE=1 it builds even if nothing has moved, and NIGHTLY_TESTS
@@ -169,10 +174,15 @@ x86_64_tree () {
                 ./clean-build.sh) \
         > "$log_dir/build-x86_64.log" 2>&1 \
         || failed "building Rose for x86_64"
+    # The ISO that is published for x86_64, copied before any test runs
+    # in the tree.
+    iso_x86_64=$log_dir/rose-x86_64.iso
+    cp "$x86_64/images/rose.iso" "$iso_x86_64"
 }
 
 x86_64=$NIGHTLY/rose-x86_64
 x86_64_built=
+iso_x86_64=
 passed=""
 for test in $TESTS; do
     script=$test
@@ -227,44 +237,61 @@ done
 # so that a download never gets half a file.
 
 commit=$(git -C "$NIGHTLY/rose" rev-parse --short=7 HEAD)
+
+# publish PREFIX ISO ARCH: publish ISO as PREFIX-DATE-COMMIT.iso, with its
+# .txt, point PREFIX-latest.iso at it, and keep the last KEEP of
+# PREFIX's ISOs, and the first of each month.
+publish () {
+    prefix=$1
+    name=$prefix-$today-$commit
+    cp "$2" "$OUT/.$name.iso.new"
+    chmod 644 "$OUT/.$name.iso.new"
+    mv -f "$OUT/.$name.iso.new" "$OUT/$name.iso"
+    {
+        echo "Rose nightly build, $today, for $3"
+        echo
+        for repo in rose syn idle; do
+            echo "$repo $(git -C "$NIGHTLY/$repo" log -1 --format='%H %cs %s')"
+        done
+        echo
+        echo "Tests passed:$passed"
+    } > "$OUT/.$name.txt.new"
+    chmod 644 "$OUT/.$name.txt.new"
+    mv -f "$OUT/.$name.txt.new" "$OUT/$name.txt"
+    ln -sfn "$name.iso" "$OUT/.$prefix-latest.iso.new"
+    mv -fT "$OUT/.$prefix-latest.iso.new" "$OUT/$prefix-latest.iso"
+
+    # The day of the month comes 10 characters after the prefix, past its
+    # hyphen: characters 14 and 15 of rose-YYYY-MM-DD-....  The pattern
+    # keeps rose- from matching rose-x86_64-'s ISOs.
+    ls "$OUT" \
+        | grep -E "^$prefix-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-f]+\\.iso\$" \
+        | sort -r | awk -v keep=$KEEP -v day=$((${#prefix} + 10)) '
+            NR > keep && substr($0, day, 2) != "01" { print }' \
+        | while read -r old; do
+              rm -f "$OUT/$old" "$OUT/${old%.iso}.txt"
+          done
+}
+
+publish rose "$iso" i686
+published=$name.iso
+if [ -n "$iso_x86_64" ]; then
+    publish rose-x86_64 "$iso_x86_64" x86_64
+    published="$published and $name.iso"
+fi
 name=rose-$today-$commit
-cp "$iso" "$OUT/.$name.iso.new"
-chmod 644 "$OUT/.$name.iso.new"
-mv -f "$OUT/.$name.iso.new" "$OUT/$name.iso"
-{
-    echo "Rose nightly build, $today"
-    echo
-    for repo in rose syn idle; do
-        echo "$repo $(git -C "$NIGHTLY/$repo" log -1 --format='%H %cs %s')"
-    done
-    echo
-    echo "Tests passed:$passed"
-} > "$OUT/.$name.txt.new"
-chmod 644 "$OUT/.$name.txt.new"
-mv -f "$OUT/.$name.txt.new" "$OUT/$name.txt"
-ln -sfn "$name.iso" "$OUT/.rose-latest.iso.new"
-mv -fT "$OUT/.rose-latest.iso.new" "$OUT/rose-latest.iso"
-
-# The last KEEP nightly ISOs, and the first of each month, stay.  The
-# day of the month is characters 14 and 15 of rose-YYYY-MM-DD-....
-
-ls "$OUT" | grep -E '^rose-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-f]+\.iso$' \
-    | sort -r | awk -v keep=$KEEP '
-        NR > keep && substr($0, 14, 2) != "01" { print }' \
-    | while read -r old; do
-          rm -f "$OUT/$old" "$OUT/${old%.iso}.txt"
-      done
 
 (cd "$OUT" \
-     && sha256sum rose-[0-9]*.iso > .SHA256SUMS.new \
+     && sha256sum rose-[0-9]*.iso \
+            $(ls rose-x86_64-[0-9]*.iso 2> /dev/null) > .SHA256SUMS.new \
      && chmod 644 .SHA256SUMS.new \
      && mv -f .SHA256SUMS.new SHA256SUMS)
 
 # Only a build that passed counts: after a failure, the next night
 # tries again even if nothing has moved.
 echo "$heads" > "$NIGHTLY/.built"
-status "passed; published $name.iso"
-say "published $name.iso"
+status "passed; published $published"
+say "published $published"
 
 if [ "$LIVE_UPDATE" = 1 ]; then
     say "updating the live instance"
@@ -275,9 +302,9 @@ if [ "$LIVE_UPDATE" = 1 ]; then
     live="live instance $(tail -n 1 "$log_dir/live-update.log" \
         | sed 's/^update.sh: //')"
     say "$live"
-    status "passed; published $name.iso; $live"
+    status "passed; published $published; $live"
 fi
-rm -f "$iso" "$log_dir/rose-dirty.iso"
+rm -f "$iso" "$log_dir/rose-dirty.iso" "$log_dir/rose-x86_64.iso"
 
 # A week of logs; a test's directory is empty after it passes.
 find "$LOGS" -mindepth 1 -maxdepth 1 -type d -mtime +7 -exec rm -rf {} +
