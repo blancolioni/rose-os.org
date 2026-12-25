@@ -55,8 +55,11 @@ CANDIDATE_ISO = "/var/www/rose-os.org/html/rose-rc.iso"
 CANDIDATE_VERSION = CANDIDATE_ISO + ".version"
 RELEASES = "https://github.com/blancolioni/rose/releases/tag/"
 # Published each night by nightly-build.sh, which points rose-latest.iso
-# at the newest of the ISOs there, rose-DATE-COMMIT.iso.
+# at the newest of the ISOs there, rose-DATE-COMMIT.iso, and
+# rose-x86_64-latest.iso at the newest x86_64 one.
 NIGHTLY_LATEST = "/var/www/rose-os.org/html/nightly/rose-latest.iso"
+NIGHTLY_LATEST_X86_64 = \
+    "/var/www/rose-os.org/html/nightly/rose-x86_64-latest.iso"
 
 
 def gh_api(path, paginate=False):
@@ -221,8 +224,8 @@ def candidate_line():
 
 def nightly_link():
     """The line under the download that links the latest nightly ISO,
-    with its date and commit, and the directory of them, or "" if there
-    is none."""
+    with its date and commit, the latest x86_64 one if there is one, and
+    the directory of them, or "" if there is none."""
     if not os.path.exists(NIGHTLY_LATEST):
         return ""
     name = os.path.basename(os.path.realpath(NIGHTLY_LATEST))
@@ -230,9 +233,13 @@ def nightly_link():
     if not match:
         return ""
     built = datetime.date.fromisoformat(match.group(1))
+    x86_64 = ""
+    if os.path.exists(NIGHTLY_LATEST_X86_64):
+        x86_64 = (' · <a href="/nightly/rose-x86_64-latest.iso">'
+                  'x86_64</a>')
     return (f'Nightly build: <a href="/nightly/rose-latest.iso">'
             f'{day(built)}, {html.escape(match.group(2))}</a>'
-            f' · <a href="/nightly/">all nightly builds</a>')
+            f'{x86_64} · <a href="/nightly/">all nightly builds</a>')
 
 
 def render_issue(issue):
