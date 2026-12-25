@@ -9,15 +9,16 @@
 #
 #   1. fetches the three repositories, with their tags, and stops if
 #      none of them has moved since the last build that passed;
-#   2. builds idle with alr, and Rose with clean-build.sh;
+#   2. builds idle with alr, and Rose for i686 with clean-build.sh;
 #   3. runs scripts/test-boot, with ROSE_TEST_NIGHTLY=1, which adds the
 #      checks that CI leaves out for time (rose#1642): kilo, the second
 #      and third self-test runs, and Leander's whole suite; then
 #      test-boot-e1000, which is test-boot again on QEMU's e1000 card in
 #      place of the virtio card (rose#1760), without those checks, if the
 #      Rose being built has the e1000 driver; then test-boot-x86_64,
-#      which builds the same commit for x86_64 in a tree of its own and
-#      runs test-boot on it, with those checks (rose#1771); then the
+#      which builds Rose for x86_64 in the same tree, beside the i686
+#      build (rose#2205), and runs test-boot on it, with those checks
+#      (rose#1771); then the
 #      checkpoint log's tests,
 #      test-log-clean, test-log-crash and test-log-full,
 #      each that the Rose being built has, one after the other, then the
@@ -30,7 +31,7 @@
 #   4. if all of them passed, copies the ISO built in step 2 to
 #      rose-DATE-COMMIT.iso, with a .txt file that names the three
 #      commits, and points rose-latest.iso at it; does the same with the
-#      x86_64 tree's ISO, as rose-x86_64-DATE-COMMIT.iso and
+#      x86_64 ISO, as rose-x86_64-DATE-COMMIT.iso and
 #      rose-x86_64-latest.iso, if the x86_64 tests ran; and updates
 #      SHA256SUMS;
 #   5. keeps the last seven nightly ISOs of each architecture, and the
@@ -58,7 +59,8 @@ LIVE_UPDATE=${NIGHTLY_LIVE:-1}
 SOURCE=$(cd "$(dirname "$0")" && pwd)
 KEEP=7
 # A test whose name ends in -x86_64 is the test without that ending, run
-# in the x86_64 tree.
+# on the x86_64 build.  Every build and test gives ARCH, so the night
+# doesn't depend on which architecture make builds by default.
 TESTS=${NIGHTLY_TESTS:-test-boot test-boot-e1000 test-boot-x86_64
        test-log-clean test-log-crash test-log-full
        test-log-clean-x86_64 test-log-crash-x86_64 test-log-full-x86_64
@@ -132,25 +134,15 @@ say "building idle"
 
 say "building Rose"
 (cd "$NIGHTLY/rose" \
-     && IDLE=$NIGHTLY/idle/bin/idle JOBS=${JOBS:-2} ./clean-build.sh) \
+     && ARCH=i686 IDLE=$NIGHTLY/idle/bin/idle JOBS=${JOBS:-2} \
+            ./clean-build.sh) \
     > "$log_dir/build.log" 2>&1 \
     || failed "building Rose"
-
-# built_iso TREE ARCH: the ISO that make built in TREE for ARCH.  Since
-# rose#2205 each architecture has its own, images/ARCH/rose.iso; before,
-# a tree built one architecture, in images/rose.iso.
-built_iso () {
-    if [ -f "$1/images/$2/rose.iso" ]; then
-        echo "$1/images/$2/rose.iso"
-    else
-        echo "$1/images/rose.iso"
-    fi
-}
 
 # The ISO that is published.  The built ISO doesn't stay this build's:
 # test-update-repeat's second ISO replaces it.
 iso=$log_dir/rose.iso
-cp "$(built_iso "$NIGHTLY/rose" i686)" "$iso"
+cp "$NIGHTLY/rose/images/i686/rose.iso" "$iso"
 
 # second_iso: build the ISO that test-update-repeat updates to and from,
 # in $log_dir/rose-dirty.iso.  An uncommitted change in the tree makes
@@ -159,39 +151,30 @@ second_iso () {
     say "building a second ISO for test-update-repeat"
     echo >> "$NIGHTLY/rose/README.md"
     (cd "$NIGHTLY/rose" \
-         && IDLE=$NIGHTLY/idle/bin/idle make -j"${JOBS:-2}") \
+         && ARCH=i686 IDLE=$NIGHTLY/idle/bin/idle make -j"${JOBS:-2}") \
         > "$log_dir/build-dirty.log" 2>&1 \
         || failed "building the second ISO"
     git -C "$NIGHTLY/rose" checkout -q -- README.md
-    cp "$(built_iso "$NIGHTLY/rose" i686)" "$log_dir/rose-dirty.iso"
+    cp "$NIGHTLY/rose/images/i686/rose.iso" "$log_dir/rose-dirty.iso"
 }
 
-# x86_64_tree: build Rose for x86_64 (rose#1771) in $NIGHTLY/rose-x86_64,
-# a worktree of the rose clone at the same commit, since a tree builds one
-# architecture at a time (rose#1769).
-x86_64_tree () {
-    if [ ! -d "$x86_64" ]; then
-        git -C "$NIGHTLY/rose" worktree prune
-        git -C "$NIGHTLY/rose" worktree add -q --detach "$x86_64" HEAD \
-            || failed "making the x86_64 tree"
-    fi
-    git -C "$x86_64" reset -q --hard "$(git -C "$NIGHTLY/rose" rev-parse HEAD)"
-    git -C "$x86_64" clean -q -f -d -x
-    git -C "$x86_64" submodule update -q --init --recursive \
-        || failed "updating the x86_64 tree's submodules"
+# x86_64_build: build Rose for x86_64 (rose#1771) in the same tree.  Each
+# architecture builds into its own directories (rose#2205), so the i686
+# build stays as it was.  clean-build.sh's make clean would remove the
+# i686 run-time systems, so it is make alone: the tree is clean from the
+# i686 build's start.
+x86_64_build () {
     say "building Rose for x86_64"
-    (cd "$x86_64" \
-         && ARCH=x86_64 IDLE=$NIGHTLY/idle/bin/idle JOBS=${JOBS:-2} \
-                ./clean-build.sh) \
+    (cd "$NIGHTLY/rose" \
+         && ARCH=x86_64 IDLE=$NIGHTLY/idle/bin/idle \
+                make -j"${JOBS:-2}") \
         > "$log_dir/build-x86_64.log" 2>&1 \
         || failed "building Rose for x86_64"
-    # The ISO that is published for x86_64, copied before any test runs
-    # in the tree.
+    # The ISO that is published for x86_64, copied before any test runs.
     iso_x86_64=$log_dir/rose-x86_64.iso
-    cp "$(built_iso "$x86_64" x86_64)" "$iso_x86_64"
+    cp "$NIGHTLY/rose/images/x86_64/rose.iso" "$iso_x86_64"
 }
 
-x86_64=$NIGHTLY/rose-x86_64
 x86_64_built=
 iso_x86_64=
 passed=""
@@ -203,19 +186,12 @@ for test in $TESTS; do
     arch=i686
     case $test in
         *-x86_64)
-            # Only a Rose with one architecture per tree builds for
-            # x86_64.  The tree is built once, for the first such test.
-            # scripts/switch-arch until rose#2205, and per-architecture
-            # images since.
-            [ -f "$NIGHTLY/rose/scripts/switch-arch" ] \
-                || grep -q 'images/\$ARCH' "$NIGHTLY/rose/scripts/rose-iso-install" \
-                || continue
+            # x86_64 is built once, for the first such test.
             if [ -z "$x86_64_built" ]; then
-                x86_64_tree
+                x86_64_build
                 x86_64_built=1
             fi
             script=${test%-x86_64}
-            tree=$x86_64
             arch=x86_64
             ;;
     esac
