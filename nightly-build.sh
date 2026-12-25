@@ -136,10 +136,21 @@ say "building Rose"
     > "$log_dir/build.log" 2>&1 \
     || failed "building Rose"
 
-# The ISO that is published.  images/rose.iso doesn't stay this build's:
+# built_iso TREE ARCH: the ISO that make built in TREE for ARCH.  Since
+# rose#2205 each architecture has its own, images/ARCH/rose.iso; before,
+# a tree built one architecture, in images/rose.iso.
+built_iso () {
+    if [ -f "$1/images/$2/rose.iso" ]; then
+        echo "$1/images/$2/rose.iso"
+    else
+        echo "$1/images/rose.iso"
+    fi
+}
+
+# The ISO that is published.  The built ISO doesn't stay this build's:
 # test-update-repeat's second ISO replaces it.
 iso=$log_dir/rose.iso
-cp "$NIGHTLY/rose/images/rose.iso" "$iso"
+cp "$(built_iso "$NIGHTLY/rose" i686)" "$iso"
 
 # second_iso: build the ISO that test-update-repeat updates to and from,
 # in $log_dir/rose-dirty.iso.  An uncommitted change in the tree makes
@@ -152,7 +163,7 @@ second_iso () {
         > "$log_dir/build-dirty.log" 2>&1 \
         || failed "building the second ISO"
     git -C "$NIGHTLY/rose" checkout -q -- README.md
-    cp "$NIGHTLY/rose/images/rose.iso" "$log_dir/rose-dirty.iso"
+    cp "$(built_iso "$NIGHTLY/rose" i686)" "$log_dir/rose-dirty.iso"
 }
 
 # x86_64_tree: build Rose for x86_64 (rose#1771) in $NIGHTLY/rose-x86_64,
@@ -177,7 +188,7 @@ x86_64_tree () {
     # The ISO that is published for x86_64, copied before any test runs
     # in the tree.
     iso_x86_64=$log_dir/rose-x86_64.iso
-    cp "$x86_64/images/rose.iso" "$iso_x86_64"
+    cp "$(built_iso "$x86_64" x86_64)" "$iso_x86_64"
 }
 
 x86_64=$NIGHTLY/rose-x86_64
@@ -194,7 +205,11 @@ for test in $TESTS; do
         *-x86_64)
             # Only a Rose with one architecture per tree builds for
             # x86_64.  The tree is built once, for the first such test.
-            [ -f "$NIGHTLY/rose/scripts/switch-arch" ] || continue
+            # scripts/switch-arch until rose#2205, and per-architecture
+            # images since.
+            [ -f "$NIGHTLY/rose/scripts/switch-arch" ] \
+                || grep -q 'images/\$ARCH' "$NIGHTLY/rose/scripts/rose-iso-install" \
+                || continue
             if [ -z "$x86_64_built" ]; then
                 x86_64_tree
                 x86_64_built=1
@@ -206,7 +221,7 @@ for test in $TESTS; do
     esac
     if [ "$test" = test-boot-e1000 ]; then
         # test-boot on the e1000 card (rose#1760). It comes before
-        # test-update-repeat, which replaces images/rose.iso.
+        # test-update-repeat, which replaces the built ISO.
         [ -d "$NIGHTLY/rose/src/drivers/e1000" ] || continue
         script=test-boot
         card=e1000
@@ -218,7 +233,7 @@ for test in $TESTS; do
         second_iso
         args="$iso $log_dir/rose-dirty.iso"
     elif [ "$test" = test-bochs ]; then
-        # images/rose.iso is test-update-repeat's second ISO by now
+        # the built ISO is test-update-repeat's second ISO by now
         args=$iso
     fi
     say "running $test"
