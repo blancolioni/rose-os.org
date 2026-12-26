@@ -18,7 +18,9 @@
 #      Rose being built has the e1000 driver; then test-boot-x86_64,
 #      which builds Rose for x86_64 in the same tree, beside the i686
 #      build (rose#2205), and runs test-boot on it, with those checks
-#      (rose#1771); then the
+#      (rose#1771); then test-random-boot, the random driver across a
+#      restore on a processor with RDRAND and RDSEED (rose#1877), on the
+#      i686 ISO, moved here from CI for time; then the
 #      checkpoint log's tests,
 #      test-log-clean, test-log-crash and test-log-full,
 #      each that the Rose being built has, one after the other, then the
@@ -62,6 +64,7 @@ KEEP=7
 # on the x86_64 build.  Every build and test gives ARCH, so the night
 # doesn't depend on which architecture make builds by default.
 TESTS=${NIGHTLY_TESTS:-test-boot test-boot-e1000 test-boot-x86_64
+       test-random-boot
        test-log-clean test-log-crash test-log-full
        test-log-clean-x86_64 test-log-crash-x86_64 test-log-full-x86_64
        test-update-repeat test-bochs}
@@ -182,6 +185,7 @@ for test in $TESTS; do
     script=$test
     card=virtio
     nightly=1
+    cpu=
     tree=$NIGHTLY/rose
     arch=i686
     case $test in
@@ -205,7 +209,13 @@ for test in $TESTS; do
     fi
     [ -f "$tree/scripts/$script" ] || continue
     args=""
-    if [ "$test" = test-update-repeat ]; then
+    if [ "$test" = test-random-boot ]; then
+        # The processor that "make test-random-boot" gives it for i686
+        # (rose#1877), on the night's i686 ISO: the x86_64 build may have
+        # replaced the tree's.
+        cpu=qemu32,+rdrand,+rdseed
+        args=$iso
+    elif [ "$test" = test-update-repeat ]; then
         second_iso
         args="$iso $log_dir/rose-dirty.iso"
     elif [ "$test" = test-bochs ]; then
@@ -218,6 +228,7 @@ for test in $TESTS; do
     # shellcheck disable=SC2086 # args is word-split on purpose
     (cd "$tree" \
          && ARCH=$arch NETWORK_CARD=$card ROSE_TEST_NIGHTLY=$nightly \
+                ROSE_TEST_CPU=$cpu \
                 ROSE_TEST_DIR=$log_dir/$test sh "scripts/$script" $args) \
         > "$log_dir/$test.log" 2>&1 \
         || failed "$test"
