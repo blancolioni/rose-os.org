@@ -4,7 +4,9 @@
 Fills the "Recently resolved" list in src/index.html with the issues
 last closed as completed in the current milestone of blancolioni/rose
 (the open milestone with the lowest version), with its progress and
-its goal (the milestone's description), and the download button with the version and size of the published ISO,
+its goal (the milestone's description), and the download button with the version and size of the published ISO:
+the x86_64 release once there is one, with the i686 release under it,
+and the i686 release before that,
 then writes the
 page, its image and its icons to OUTDIR.  It also writes feed.xml
 there, an Atom feed of the pull requests last merged into main.  src/index.html is a page
@@ -53,6 +55,16 @@ ISO_VERSION = ISO + ".version"
 # beside it. The page offers it only while it is newer than the release.
 CANDIDATE_ISO = "/var/www/rose-os.org/html/rose-rc.iso"
 CANDIDATE_VERSION = CANDIDATE_ISO + ".version"
+# The x86_64 release and candidate, published as rose-x86_64.iso and
+# rose-x86_64-rc.iso by "make ARCH=x86_64 publish-iso", from 0.6.0 (Rose
+# ADR 0069 decision 7, #2264), each with its version beside it.  The ISOs
+# above are i686's.  Once there is an x86_64 release, the download button
+# offers it, and the i686 release is offered under it.
+X86_64_ISO = "/var/www/rose-os.org/html/rose-x86_64.iso"
+X86_64_CANDIDATE_ISO = "/var/www/rose-os.org/html/rose-x86_64-rc.iso"
+# The download button's link in src/index.html, which is the i686
+# release's until there is an x86_64 one.
+DISC_LINK = '<a class="disc" href="/rose.iso">'
 RELEASES = "https://github.com/blancolioni/rose/releases/tag/"
 # Published each night by nightly-build.sh, which points rose-latest.iso
 # at the newest of the ISOs there, rose-DATE-COMMIT.iso, and
@@ -204,22 +216,80 @@ def release_key(version):
     return tuple(int(n) for n in match.groups()) if match else None
 
 
+def image(path):
+    """The version and size in MB of the ISO at path, which "make
+    publish-iso" wrote with its version beside it, or None if there is
+    no ISO there."""
+    if not os.path.exists(path):
+        return None
+    return read_version(path + ".version"), \
+        round(os.path.getsize(path) / 2 ** 20)
+
+
+def fill_download(page):
+    """The page, with the download button's link, version and size, and
+    the line under it that offers the i686 release once the button offers
+    the x86_64 one."""
+    x86_64 = image(X86_64_ISO)
+    i686 = image(ISO)
+    if x86_64:
+        page = page.replace(DISC_LINK,
+                            '<a class="disc" href="/rose-x86_64.iso">', 1)
+        shown, label = x86_64, "x86_64 · "
+    else:
+        shown, label = i686, ""
+    if shown:
+        version, megabytes = shown
+        page = fill(page, "isosize", f"{megabytes} MB")
+        page = fill(page, "isoversion",
+                    (f"{html.escape(version)} · " if version else "")
+                    + label)
+    other = ""
+    if x86_64 and i686:
+        version, megabytes = i686
+        other = (f'<p class="nightly">For i686: <a href="/rose.iso">'
+                 f'{html.escape(version) or "rose.iso"}</a>'
+                 f' · {megabytes} MB</p>')
+    return fill(page, "i686", other)
+
+
 def candidate_line():
-    """The line under the download that offers the release candidate,
-    or "" if there is none, or the release is as new as it."""
-    version = read_version(CANDIDATE_VERSION)
-    candidate = release_key(version)
-    if not candidate or "-rc" not in version \
-       or not os.path.exists(CANDIDATE_ISO):
+    """The line under the download that offers the release candidate's
+    ISOs, or "" if there is none, or the release is as new as it."""
+    releases = [release_key(read_version(path + ".version"))
+                for path in (ISO, X86_64_ISO)]
+    release = max((key for key in releases if key), default=None)
+    candidates = []
+    for href, arch, path in (("/rose-x86_64-rc.iso", "x86_64",
+                              X86_64_CANDIDATE_ISO),
+                             ("/rose-rc.iso", "i686", CANDIDATE_ISO)):
+        found = image(path)
+        if not found:
+            continue
+        version, megabytes = found
+        key = release_key(version)
+        if not key or "-rc" not in version \
+           or (release and release >= key):
+            continue
+        candidates.append((href, arch, version, megabytes))
+    if not candidates:
         return ""
-    release = release_key(read_version(ISO_VERSION))
-    if release and release >= candidate:
-        return ""
-    megabytes = round(os.path.getsize(CANDIDATE_ISO) / 2 ** 20)
+    version = max(c[2] for c in candidates)
     name = html.escape(version)
-    return (f'<p class="nightly">Release candidate: '
-            f'<a href="/rose-rc.iso">{name}</a> · {megabytes} MB'
-            f' · <a href="{RELEASES}v{name}">release notes</a></p>')
+    notes = f' · <a href="{RELEASES}v{name}">release notes</a>'
+    if len(candidates) == 1:
+        href, arch, _, megabytes = candidates[0]
+        # Once there are x86_64 ISOs, a lone candidate says which it is.
+        which = f" ({arch})" if arch == "x86_64" or image(X86_64_ISO) else ""
+        return (f'<p class="nightly">Release candidate: '
+                f'<a href="{href}">{name}</a>{which} · {megabytes} MB'
+                f'{notes}</p>')
+    links = " · ".join(
+        f'<a href="{href}">{arch}'
+        f'{"" if v == version else " " + html.escape(v)}</a>'
+        f' · {megabytes} MB'
+        for href, arch, v, megabytes in candidates)
+    return f'<p class="nightly">Release candidate {name}: {links}{notes}</p>'
 
 
 def nightly_link():
@@ -312,15 +382,7 @@ def main():
         items = "".join(render_issue(i) for i in resolved_issues(issues))
         page = fill(page, "resolved", "\n" + items + "          ")
     page = fill(page, "updated", f"Updated {day(now)}, {now:%H:%M} UTC")
-    if os.path.exists(ISO):
-        megabytes = round(os.path.getsize(ISO) / 2 ** 20)
-        page = fill(page, "isosize", f"{megabytes} MB")
-    if os.path.exists(ISO_VERSION):
-        with open(ISO_VERSION, encoding="utf-8") as f:
-            version = f.read().strip()
-        if version:
-            page = fill(page, "isoversion",
-                        f"{html.escape(version)} · ")
+    page = fill_download(page)
     page = fill(page, "candidate", candidate_line())
     page = fill(page, "nightly", nightly_link())
 
