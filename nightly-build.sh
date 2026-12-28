@@ -38,10 +38,23 @@
 #      SHA256SUMS;
 #   5. keeps the last seven nightly ISOs of each architecture, and the
 #      first of each month;
-#   6. moves the live instance behind https://rose-os.org/live/ to that
+#   6. publishes the night's packages to rose-nightly, the package source
+#      in /nightly/packages/ (rose#2087), for each architecture built:
+#      make nightly-packages makes the next index, with only the packages
+#      whose files changed, signed by the nightly key, and make
+#      publish-packages checks it and puts it in place;
+#   7. moves the live instance behind https://rose-os.org/live/ to that
 #      ISO, with live/update.sh, which keeps the old build running if
 #      the new one doesn't serve.  A failed update doesn't make the
 #      night fail: status.txt says how it went.
+#
+# The nightly key is in NIGHTLY_KEY_DIR, ~/.config/rose-nightly-key by
+# default, outside the clones: nightly.key, which signs, and
+# nightly.public, which the night's ISOs trust.  With it, every build is
+# make NIGHTLY=yes, so the packages have nightly versions,
+# VERSION-dev.YYYYMMDD, and florist's sources list rose-nightly and then
+# rose.  Without it, or with a Rose that has no scripts/nightly-packages,
+# the night builds as before and publishes no packages.
 #
 # status.txt says how the last night went, whether or not it published
 # an ISO.  The logs are in ~/scratch/nightly/DATE, for a week, with the
@@ -50,7 +63,8 @@
 # NIGHTLY, OUT and LOGS can be set in the environment, for testing; with
 # NIGHTLY_FORCE=1 it builds even if nothing has moved, and NIGHTLY_TESTS
 # replaces the list of tests.  NIGHTLY_LIVE=0 leaves the live instance
-# alone.
+# alone.  A failure to publish the packages fails the night, after the
+# ISOs are published, so the next night tries again.
 
 set -eu
 
@@ -131,14 +145,28 @@ if [ "${NIGHTLY_FORCE:-0}" != 1 ] \
     exit 0
 fi
 
+# The nightly key (rose#2087).  Every make, and every test, runs with
+# build_env, which says whether this is a nightly build: NIGHTLY is also
+# this script's own variable, the clones' directory, which make mustn't
+# take from the environment.  The packages' date is the night's.
+KEY_DIR=${NIGHTLY_KEY_DIR:-$HOME/.config/rose-nightly-key}
+packages=
+build_env=NIGHTLY=no
+if [ -f "$KEY_DIR/nightly.key" ] && [ -f "$KEY_DIR/nightly.public" ] \
+   && [ -f "$NIGHTLY/rose/scripts/nightly-packages" ]; then
+    packages=1
+    build_env="NIGHTLY=yes NIGHTLY_KEY=$KEY_DIR/nightly.public"
+    build_env="$build_env NIGHTLY_DATE=$(echo "$today" | tr -d -)"
+fi
+
 say "building idle"
 (cd "$NIGHTLY/idle" && alr -n build) > "$log_dir/idle.log" 2>&1 \
     || failed "building idle"
 
 say "building Rose"
 (cd "$NIGHTLY/rose" \
-     && ARCH=i686 IDLE=$NIGHTLY/idle/bin/idle JOBS=${JOBS:-2} \
-            ./clean-build.sh) \
+     && env $build_env ARCH=i686 IDLE=$NIGHTLY/idle/bin/idle \
+            JOBS=${JOBS:-2} ./clean-build.sh) \
     > "$log_dir/build.log" 2>&1 \
     || failed "building Rose"
 
@@ -154,7 +182,8 @@ second_iso () {
     say "building a second ISO for test-update-repeat"
     echo >> "$NIGHTLY/rose/README.md"
     (cd "$NIGHTLY/rose" \
-         && ARCH=i686 IDLE=$NIGHTLY/idle/bin/idle make -j"${JOBS:-2}") \
+         && env $build_env ARCH=i686 IDLE=$NIGHTLY/idle/bin/idle \
+                make -j"${JOBS:-2}") \
         > "$log_dir/build-dirty.log" 2>&1 \
         || failed "building the second ISO"
     git -C "$NIGHTLY/rose" checkout -q -- README.md
@@ -169,7 +198,7 @@ second_iso () {
 x86_64_build () {
     say "building Rose for x86_64"
     (cd "$NIGHTLY/rose" \
-         && ARCH=x86_64 IDLE=$NIGHTLY/idle/bin/idle \
+         && env $build_env ARCH=x86_64 IDLE=$NIGHTLY/idle/bin/idle \
                 make -j"${JOBS:-2}") \
         > "$log_dir/build-x86_64.log" 2>&1 \
         || failed "building Rose for x86_64"
@@ -229,7 +258,8 @@ for test in $TESTS; do
     mkdir -p "$log_dir/$test"
     # shellcheck disable=SC2086 # args is word-split on purpose
     (cd "$tree" \
-         && ARCH=$arch NETWORK_CARD=$card ROSE_TEST_NIGHTLY=$nightly \
+         && env $build_env \
+                ARCH=$arch NETWORK_CARD=$card ROSE_TEST_NIGHTLY=$nightly \
                 ROSE_TEST_CPU=$cpu ROSE_TEST_INSTALL_SECONDS=3600 \
                 ROSE_TEST_DIR=$log_dir/$test sh "scripts/$script" $args) \
         > "$log_dir/$test.log" 2>&1 \
@@ -290,6 +320,28 @@ name=rose-$today-$commit
             $(ls rose-x86_64-[0-9]*.iso 2> /dev/null) > .SHA256SUMS.new \
      && chmod 644 .SHA256SUMS.new \
      && mv -f .SHA256SUMS.new SHA256SUMS)
+
+# publish_packages ARCH: publish ARCH's packages to rose-nightly
+# (rose#2087), in $OUT/packages.
+publish_packages () {
+    say "publishing the packages for $1"
+    # shellcheck disable=SC2086 # build_env is word-split on purpose
+    (cd "$NIGHTLY/rose" \
+         && env $build_env ARCH=$1 IDLE=$NIGHTLY/idle/bin/idle \
+                NIGHTLY_SIGNING_KEY=$KEY_DIR/nightly.key \
+                NIGHTLY_PUBLISH_DIR=$OUT/packages \
+                make nightly-packages publish-packages) \
+        > "$log_dir/packages-$1.log" 2>&1 \
+        || failed "publishing the packages for $1"
+    published="$published, the packages for $1"
+}
+
+if [ -n "$packages" ]; then
+    publish_packages i686
+    if [ -n "$x86_64_built" ]; then
+        publish_packages x86_64
+    fi
+fi
 
 # Only a build that passed counts: after a failure, the next night
 # tries again even if nothing has moved.
