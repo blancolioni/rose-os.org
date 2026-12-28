@@ -222,13 +222,15 @@ for test in $TESTS; do
         # the built ISO is test-update-repeat's second ISO by now
         args=$iso
     fi
+    # An install here takes more than the 20 minutes CI allows it
+    # (the nightly of 2026-12-28, rose#2376), so the tests may wait an hour.
     say "running $test"
     rm -rf "${log_dir:?}/$test"
     mkdir -p "$log_dir/$test"
     # shellcheck disable=SC2086 # args is word-split on purpose
     (cd "$tree" \
          && ARCH=$arch NETWORK_CARD=$card ROSE_TEST_NIGHTLY=$nightly \
-                ROSE_TEST_CPU=$cpu \
+                ROSE_TEST_CPU=$cpu ROSE_TEST_INSTALL_SECONDS=3600 \
                 ROSE_TEST_DIR=$log_dir/$test sh "scripts/$script" $args) \
         > "$log_dir/$test.log" 2>&1 \
         || failed "$test"
