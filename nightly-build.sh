@@ -1,14 +1,15 @@
 #!/bin/sh
 # Build Rose from the latest main branches of rose, syn and idle, test it,
 # and publish its installation ISOs, for i686 and x86_64, to /nightly/ on
-# the website.
+# the website, with the packages of rose-nightly, aragain's among them.
 #
 # It keeps its own clones in ~/nightly, which only track origin/main, so
 # branches, worktrees and the idle in ~/bin never reach a nightly build.
 # Each night it:
 #
-#   1. fetches the three repositories, with their tags, and stops if
-#      none of them has moved since the last build that passed;
+#   1. fetches the four repositories, rose, syn, idle and aragain, with
+#      their tags, and stops if none of them has moved since the last
+#      build that passed;
 #   2. builds idle with alr, and Rose for i686 with clean-build.sh;
 #   3. runs scripts/test-boot, with ROSE_TEST_NIGHTLY=1, which adds the
 #      checks that CI leaves out for time (rose#1642): kilo, the second
@@ -42,7 +43,13 @@
 #      in /nightly/packages/ (rose#2087), for each architecture built:
 #      make nightly-packages makes the next index, with only the packages
 #      whose files changed, signed by the nightly key, and make
-#      publish-packages checks it and puts it in place;
+#      publish-packages checks it and puts it in place.  aragain, which
+#      left Rose's core for its own repository (rose#2243), is built
+#      first, against the night's Rose SDK (make sdk), with the night's
+#      version, and its archive goes in with the core's packages
+#      (NIGHTLY_OUTSIDE_PACKAGES).  If it doesn't build, the night
+#      publishes the rest and status.txt says so: nothing in the core
+#      depends on it;
 #   7. moves the live instance behind https://rose-os.org/live/ to that
 #      ISO, with live/update.sh, which keeps the old build running if
 #      the new one doesn't serve.  A failed update doesn't make the
@@ -101,7 +108,7 @@ status () {
     {
         echo "Nightly build of $today: $1"
         echo
-        for repo in rose syn idle; do
+        for repo in rose syn idle aragain; do
             echo "$repo $(git -C "$NIGHTLY/$repo" log -1 \
                 --format='%h %cs %s' 2> /dev/null || echo '(no clone)')"
         done
@@ -117,7 +124,7 @@ failed () {
     exit 1
 }
 
-for repo in rose syn idle; do
+for repo in rose syn idle aragain; do
     if [ ! -d "$NIGHTLY/$repo/.git" ]; then
         git clone -q "https://github.com/blancolioni/$repo.git" \
             "$NIGHTLY/$repo" || failed "cloning $repo"
@@ -136,7 +143,7 @@ for repo in rose syn idle; do
         || failed "updating $repo submodules"
 done
 
-heads=$(for repo in rose syn idle; do
+heads=$(for repo in rose syn idle aragain; do
             git -C "$NIGHTLY/$repo" rev-parse HEAD
         done)
 if [ "${NIGHTLY_FORCE:-0}" != 1 ] \
@@ -321,15 +328,58 @@ name=rose-$today-$commit
      && chmod 644 .SHA256SUMS.new \
      && mv -f .SHA256SUMS.new SHA256SUMS)
 
+# outside_packages ARCH: build the packages of programs that left Rose's
+# core, aragain's (rose#2243), against the night's Rose SDK for ARCH,
+# with the night's version, VERSION-dev.YYYYMMDD, and set outside to
+# their archives.  The SDK is unpacked in the night's log directory, and
+# removed once they are built.  A
+# failure is added to not_built, and the night goes on without it.
+not_built=
+outside_packages () {
+    outside=
+    sdk_dir=$log_dir/sdk-$1
+    rm -rf "$sdk_dir"
+    mkdir -p "$sdk_dir"
+    # shellcheck disable=SC2086 # build_env is word-split on purpose
+    if ! (cd "$NIGHTLY/rose" \
+              && env $build_env ARCH=$1 IDLE=$NIGHTLY/idle/bin/idle \
+                     make sdk \
+              && tar -C "$sdk_dir" -xJf build/sdk/rose-sdk-*-"$1".tar.xz) \
+            > "$log_dir/sdk-$1.log" 2>&1; then
+        say "making the Rose SDK for $1 failed; the log is in $log_dir"
+        not_built="$not_built, aragain for $1 (no SDK)"
+        return 0
+    fi
+    sdk=$(echo "$sdk_dir"/rose-sdk-*)
+    version=$(sed -n 's/.*Version *=> *"\(.*\)".*/\1/p' \
+                  "$NIGHTLY/aragain/idl/game-aragain.idl")
+    version=$version-dev.$(echo "$today" | tr -d -)
+    say "building aragain $version for $1"
+    if (cd "$NIGHTLY/aragain" \
+            && make clean \
+            && make toolchain \
+            && make ROSE_SDK="$sdk" IDLE="$NIGHTLY/idle/bin/idle" \
+                    VERSION="$version" package) \
+           > "$log_dir/aragain-$1.log" 2>&1; then
+        outside=$NIGHTLY/aragain/build/packages/$1/game-aragain-$version.zip
+    else
+        say "building aragain for $1 failed; the log is in $log_dir"
+        not_built="$not_built, aragain for $1"
+    fi
+    rm -rf "$sdk_dir"
+}
+
 # publish_packages ARCH: publish ARCH's packages to rose-nightly
-# (rose#2087), in $OUT/packages.
+# (rose#2087), in $OUT/packages, with those of outside_packages.
 publish_packages () {
+    outside_packages "$1"
     say "publishing the packages for $1"
     # shellcheck disable=SC2086 # build_env is word-split on purpose
     (cd "$NIGHTLY/rose" \
          && env $build_env ARCH=$1 IDLE=$NIGHTLY/idle/bin/idle \
                 NIGHTLY_SIGNING_KEY=$KEY_DIR/nightly.key \
                 NIGHTLY_PUBLISH_DIR=$OUT/packages \
+                NIGHTLY_OUTSIDE_PACKAGES="$outside" \
                 make nightly-packages publish-packages) \
         > "$log_dir/packages-$1.log" 2>&1 \
         || failed "publishing the packages for $1"
@@ -340,6 +390,9 @@ if [ -n "$packages" ]; then
     publish_packages i686
     if [ -n "$x86_64_built" ]; then
         publish_packages x86_64
+    fi
+    if [ -n "$not_built" ]; then
+        published="$published; not built: ${not_built#, }"
     fi
 fi
 
