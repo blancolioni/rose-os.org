@@ -1,0 +1,6 @@
+[Unit]
+Description=Delete files older than 7 days from the rose-os.org upload area (rose#1431)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/find /var/www/rose-os.org/upload -mindepth 1 -maxdepth 1 -type f -mtime +7 -delete
