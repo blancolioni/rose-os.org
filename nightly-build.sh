@@ -13,10 +13,11 @@
 #   2. builds idle with alr, and Rose for i686 with clean-build.sh;
 #   3. runs scripts/test-boot, with ROSE_TEST_NIGHTLY=1, which adds the
 #      checks that CI leaves out for time (rose#1642): kilo, the second
-#      and third self-test runs, and Leander's whole suite; then
-#      test-boot-e1000, which is test-boot again on QEMU's e1000 card in
-#      place of the virtio card (rose#1760), without those checks, if the
-#      Rose being built has the e1000 driver; then test-boot-x86_64,
+#      and third self-test runs, and Leander's whole suite, on QEMU's
+#      e1000 card if the Rose being built has the e1000 driver
+#      (rose#1760): CI boots the virtio card on every pull request, and
+#      nothing else boots the e1000, so the night's one i686 boot test
+#      does (rose#2469); then test-boot-x86_64,
 #      which builds Rose for x86_64 in the same tree, beside the i686
 #      build (rose#2205), and runs test-boot on it, with those checks
 #      (rose#1771); then test-random-boot, the random driver across a
@@ -24,8 +25,10 @@
 #      i686 ISO, moved here from CI for time; then the
 #      checkpoint log's tests,
 #      test-log-clean, test-log-crash and test-log-full,
-#      each that the Rose being built has, one after the other, then the
-#      same three on x86_64, and then
+#      each that the Rose being built has, one after the other, on one
+#      architecture a night: i686 on even-numbered days since 1970 and
+#      x86_64 on odd ones, so each runs every other night (rose#2469);
+#      and then
 #      test-update-repeat, which updates an installation again and
 #      again, and so needs a second ISO whose programs differ: it builds
 #      that from the same tree with an uncommitted change, which changes
@@ -69,7 +72,10 @@
 #
 # NIGHTLY, OUT and LOGS can be set in the environment, for testing; with
 # NIGHTLY_FORCE=1 it builds even if nothing has moved, and NIGHTLY_TESTS
-# replaces the list of tests.  NIGHTLY_LIVE=0 leaves the live instance
+# replaces the list of tests, which then run as listed, the log tests of
+# both architectures included.  NIGHTLY_LOG_ARCH=i686 or x86_64 picks the
+# log tests' architecture in place of the day.
+# NIGHTLY_LIVE=0 leaves the live instance
 # alone.  A failure to publish the packages fails the night, after the
 # ISOs are published, so the next night tries again.
 
@@ -84,7 +90,16 @@ KEEP=7
 # A test whose name ends in -x86_64 is the test without that ending, run
 # on the x86_64 build.  Every build and test gives ARCH, so the night
 # doesn't depend on which architecture make builds by default.
-TESTS=${NIGHTLY_TESTS:-test-boot test-boot-e1000 test-boot-x86_64
+# The log tests run on one architecture a night, from the day's number
+# (rose#2469), unless NIGHTLY_TESTS lists the tests.
+if [ -n "${NIGHTLY_TESTS:-}" ]; then
+    log_arch=any
+else
+    log_arch=${NIGHTLY_LOG_ARCH:-$(
+        [ $(( $(date -u +%s) / 86400 % 2 )) -eq 0 ] && echo i686 \
+            || echo x86_64)}
+fi
+TESTS=${NIGHTLY_TESTS:-test-boot test-boot-x86_64
        test-random-boot
        test-log-clean test-log-crash test-log-full
        test-log-clean-x86_64 test-log-crash-x86_64 test-log-full-x86_64
@@ -235,14 +250,22 @@ for test in $TESTS; do
             arch=x86_64
             ;;
     esac
-    if [ "$test" = test-boot-e1000 ]; then
-        # test-boot on the e1000 card (rose#1760). It comes before
-        # test-update-repeat, which replaces the built ISO.
-        [ -d "$NIGHTLY/rose/src/drivers/e1000" ] || continue
-        script=test-boot
+    if [ "$test" = test-boot ] \
+           && [ -d "$NIGHTLY/rose/src/drivers/e1000" ]; then
+        # The i686 boot test on the e1000 card (rose#1760, rose#2469):
+        # CI boots the virtio card.
         card=e1000
-        nightly=
     fi
+    case $test in
+        test-log-*)
+            # one architecture's log tests a night (rose#2469)
+            case $log_arch in
+                any) ;;
+                "$arch") ;;
+                *) continue ;;
+            esac
+            ;;
+    esac
     [ -f "$tree/scripts/$script" ] || continue
     args=""
     if [ "$test" = test-random-boot ]; then
