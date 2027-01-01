@@ -2,7 +2,7 @@
 Description=Build Rose every night
 
 [Timer]
-OnCalendar=*-*-* 00:30:00 UTC
+OnCalendar=*-*-* 22:00:00 UTC
 Persistent=true
 
 [Install]
