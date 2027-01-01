@@ -33,7 +33,8 @@
 #      again, and so needs a second ISO whose programs differ: it builds
 #      that from the same tree with an uncommitted change, which changes
 #      login's build id; and then test-bochs, which installs and tests
-#      Rose under Bochs, a second emulator, and takes half an hour;
+#      Rose under Bochs, a second emulator, on Sundays (UTC) only, as
+#      it takes more than an hour (rose#2485);
 #   4. if all of them passed, copies the ISO built in step 2 to
 #      rose-DATE-COMMIT.iso, with a .txt file that names the three
 #      commits, and points rose-latest.iso at it; does the same with the
@@ -74,7 +75,8 @@
 # NIGHTLY_FORCE=1 it builds even if nothing has moved, and NIGHTLY_TESTS
 # replaces the list of tests, which then run as listed, the log tests of
 # both architectures included.  NIGHTLY_LOG_ARCH=i686 or x86_64 picks the
-# log tests' architecture in place of the day.
+# log tests' architecture in place of the day, and NIGHTLY_BOCHS=yes or
+# no runs test-bochs or leaves it out in place of the day.
 # NIGHTLY_LIVE=0 leaves the live instance
 # alone.  A failure to publish the packages fails the night, after the
 # ISOs are published, so the next night tries again.
@@ -98,6 +100,14 @@ else
     log_arch=${NIGHTLY_LOG_ARCH:-$(
         [ $(( $(date -u +%s) / 86400 % 2 )) -eq 0 ] && echo i686 \
             || echo x86_64)}
+fi
+# test-bochs runs on Sundays (rose#2485), unless NIGHTLY_TESTS lists the
+# tests.
+if [ -n "${NIGHTLY_TESTS:-}" ]; then
+    bochs=yes
+else
+    bochs=${NIGHTLY_BOCHS:-$(
+        [ "$(date -u +%u)" -eq 7 ] && echo yes || echo no)}
 fi
 TESTS=${NIGHTLY_TESTS:-test-boot test-boot-x86_64
        test-random-boot
@@ -264,6 +274,10 @@ for test in $TESTS; do
                 "$arch") ;;
                 *) continue ;;
             esac
+            ;;
+        test-bochs)
+            # Sundays only: it takes more than an hour (rose#2485)
+            [ "$bochs" = yes ] || continue
             ;;
     esac
     [ -f "$tree/scripts/$script" ] || continue
