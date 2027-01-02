@@ -41,6 +41,12 @@ fi
 
 rm -rf "$LIVE/scripts.new"
 cp -r "$SCRIPTS" "$LIVE/scripts.new" || exit 2
+# qemu-test-lib.sh makes the install's media stick from the contract tree
+# in the build beside the scripts (rose#2035), so the copy needs it too
+# (rose#2498).
+contract=build/library-generated/rose/core/tests/contract.zip
+mkdir -p "$LIVE/${contract%/*}" \
+    && cp "$SCRIPTS/../$contract" "$LIVE/$contract" || exit 2
 
 HERE=$LIVE/scripts.new
 # 256 MB, rather than the boot tests' 64, for a system that runs for

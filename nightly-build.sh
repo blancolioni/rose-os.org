@@ -442,9 +442,10 @@ say "published $published"
 if [ "$LIVE_UPDATE" = 1 ]; then
     say "updating the live instance"
     # update.sh's last line says whether the new build went live, and
-    # whether by an update or a full install.
+    # whether by an update or a full install.  Its exit status doesn't
+    # fail the night, which has published (rose#2498).
     "$SOURCE/live/update.sh" "$OUT/$name.iso" "$NIGHTLY/rose/scripts" \
-        > "$log_dir/live-update.log" 2>&1
+        > "$log_dir/live-update.log" 2>&1 || true
     live="live instance $(tail -n 1 "$log_dir/live-update.log" \
         | sed 's/^update.sh: //')"
     say "$live"
