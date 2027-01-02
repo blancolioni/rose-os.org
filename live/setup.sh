@@ -49,9 +49,16 @@ mkdir -p "$LIVE/${contract%/*}" \
     && cp "$SCRIPTS/../$contract" "$LIVE/$contract" || exit 2
 
 HERE=$LIVE/scripts.new
-# 256 MB, rather than the boot tests' 64, for a system that runs for
-# months. Above 128 MB the install's check that init's page test met a
-# pinned page is skipped (rose#1690). run.sh boots with the same, which
+# The scripts take ARCH, x86_64 unless set, and from it MIN_MEMORY and so
+# which of the install's checks run: give them the ISO's, i686 unless its
+# name says x86_64 (rose-x86_64-*), as the nightly names them (rose#2498).
+case $(basename "$ISO") in
+    rose-x86_64-*) ARCH=x86_64 ;;
+    *) ARCH=i686 ;;
+esac
+# 256 MB, rather than the boot tests' MIN_MEMORY, for a system that runs
+# for months. Above twice MIN_MEMORY (192 MB on i686) the install's check
+# that init's page test met a pinned page is skipped (rose#1690). run.sh boots with the same, which
 # the checkpoint needs: setup writes it to ROSE_LIVE/memory.
 QEMU_MEMORY=${QEMU_MEMORY:-256}
 # The text-only test install entry, which leaves out the display server
