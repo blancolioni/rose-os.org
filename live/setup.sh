@@ -41,12 +41,26 @@ fi
 
 rm -rf "$LIVE/scripts.new"
 cp -r "$SCRIPTS" "$LIVE/scripts.new" || exit 2
+# qemu-test-lib.sh makes the install's media stick from the contract tree
+# in the build beside the scripts (rose#2035), so the copy needs it too
+# (rose#2498).
+contract=build/library-generated/rose/core/tests/contract.zip
+mkdir -p "$LIVE/${contract%/*}" \
+    && cp "$SCRIPTS/../$contract" "$LIVE/$contract" || exit 2
 
 HERE=$LIVE/scripts.new
-# 256 MB, rather than the boot tests' 64, for a system that runs for
-# months. Above 128 MB the install's check that init's page test met a
-# pinned page is skipped (rose#1690). run.sh boots with the same, which
-# the checkpoint needs: setup writes it to ROSE_LIVE/memory.
+# The scripts take ARCH, x86_64 unless set, and from it MIN_MEMORY and so
+# which of the install's checks run: give them the ISO's, i686 unless its
+# name says x86_64 (rose-x86_64-*), as the nightly names them (rose#2498).
+case $(basename "$ISO") in
+    rose-x86_64-*) ARCH=x86_64 ;;
+    *) ARCH=i686 ;;
+esac
+# 256 MB, rather than the boot tests' MIN_MEMORY, for a system that runs
+# for months. Above twice MIN_MEMORY (192 MB on i686) the install's check
+# that init's page test met a pinned page is skipped (rose#1690). run.sh
+# boots with the same, which the checkpoint needs: setup writes it to
+# ROSE_LIVE/memory.
 QEMU_MEMORY=${QEMU_MEMORY:-256}
 # The text-only test install entry, which leaves out the display server
 # and the programs that draw on it (rose#1941); install_rose reads it.
@@ -75,7 +89,16 @@ start_qemu () {
 echo "Booting the disk"
 start_qemu
 choose_last_entry
-log_in
+# As log_in does, but with longer waits: the first boot restores the
+# install's checkpoint, and its hold tests rewrite their pages, more of
+# them in 256 MB, so petal's prompt can take more than log_in's minute
+# (rose#2498).  A new text-only install has no locked session or
+# sign-in page.
+wait_for "login:" 300 || fail "no login prompt"
+send_line "$first_user"
+wait_for "password:" 60 || fail "no password prompt"
+send_line "$first_password"
+wait_for "petal>" 600 || fail "could not log in"
 
 echo "Copying the site"
 run_to_prompt "mkdir site" 60 || fail "mkdir site did not finish"
